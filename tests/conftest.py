@@ -60,3 +60,13 @@ def run_cli(monkeypatch):
         return CliResult(code or 0, out.getvalue())
 
     return _run
+
+
+@pytest.fixture
+def packet_repo(initialized_repo: Path) -> Path:
+    import shutil
+
+    dest = initialized_repo / ".learn" / "main"
+    dest.mkdir(parents=True)
+    shutil.copy(Path(__file__).parent / "fixtures" / "packet_valid.json", dest / "packet.json")
+    return initialized_repo

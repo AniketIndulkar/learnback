@@ -9,6 +9,8 @@ from . import capture, hooks
 from .fragments import build_context, write_fragments
 from .initcmd import init_repo
 from .packet import finalize_packet
+from .progress import ProgressStore
+from .walk import plan_walk, record_answer, summarize
 from .repo import branch_slug, current_branch, head_sha, is_initialized, repo_id, repo_root
 
 
@@ -116,6 +118,27 @@ def cmd_packet_finalize(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_walk(args: argparse.Namespace) -> int:
+    root = _require_initialized()
+    if root is None:
+        return 1
+    slug = args.slug or _slug(root)
+    store = ProgressStore()
+    try:
+        if args.walk_cmd == "plan":
+            out = plan_walk(root, store, slug)
+        elif args.walk_cmd == "record":
+            record_answer(root, store, slug, args.question, args.result)
+            out = {"recorded": args.question, "result": args.result}
+        else:
+            out = summarize(root, store, slug)
+    except (FileNotFoundError, ValueError) as e:
+        print(str(e))
+        return 1
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="learn", description="Learning packets for AI-built code.")
     sub = parser.add_subparsers(dest="command")
@@ -144,6 +167,16 @@ def build_parser() -> argparse.ArgumentParser:
     fin = pk_sub.add_parser("finalize")
     fin.add_argument("--slug")
     fin.set_defaults(func=cmd_packet_finalize)
+
+    walk = sub.add_parser("walk", help="walkthrough support (used by /learn-walk)")
+    walk_sub = walk.add_subparsers(dest="walk_cmd", required=True)
+    for name in ("plan", "record", "summary"):
+        w = walk_sub.add_parser(name)
+        w.add_argument("--slug")
+        if name == "record":
+            w.add_argument("--question", required=True)
+            w.add_argument("--result", required=True, choices=["correct", "partial", "missed"])
+        w.set_defaults(func=cmd_walk)
 
     sub.add_parser("context", help="print packet-build context as JSON").set_defaults(func=cmd_context)
 

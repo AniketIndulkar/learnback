@@ -1,0 +1,92 @@
+"""Walkthrough planning, recording and summary. All person-specific numbers are computed here, at walk time."""
+import json
+import math
+import subprocess
+from pathlib import Path
+
+from .progress import ProgressStore, Result
+from .repo import repo_id
+
+_MINUTES_PER_QUESTION = 1.5
+
+
+def load_packet(root: Path, slug: str) -> dict:
+    pfile = Path(root) / ".learn" / slug / "packet.json"
+    if not pfile.exists():
+        raise FileNotFoundError(f"no packet for {slug}; run /learn first")
+    return json.loads(pfile.read_text())
+
+
+def _canonical_ids(store: ProgressStore, packet: dict) -> dict[str, str]:
+    return {c["id"]: store.upsert_concept(c["id"], c.get("name", c["id"]), c.get("aliases", []))
+            for c in packet.get("concepts", [])}
+
+
+def _is_stale(root: Path, packet: dict) -> bool:
+    sha = packet.get("meta", {}).get("commit_sha", "")
+    anc = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", sha, "HEAD"],
+                         capture_output=True, text=True)
+    if not sha or anc.returncode != 0:
+        return True
+    diff = subprocess.run(["git", "-C", str(root), "diff", "--name-only", sha, "HEAD"],
+                          capture_output=True, text=True)
+    changed = set(diff.stdout.split())
+    path_files = {f for step in packet.get("codebase_path", []) for f in step.get("files", [])}
+    return bool(changed & path_files)
+
+
+def _novelty(unmastered_share: float) -> str:
+    if unmastered_share < 0.34:
+        return "low"
+    if unmastered_share < 0.67:
+        return "medium"
+    return "high"
+
+
+def plan_walk(root: Path, store: ProgressStore, slug: str) -> dict:
+    packet = load_packet(root, slug)
+    canon = _canonical_ids(store, packet)
+    rid = repo_id(root)
+    questions, skipped = [], 0
+    for q in packet.get("questions", []):
+        if q.get("kind") == "concept" and q.get("concept_id") in canon:
+            done = store.is_mastered(canon[q["concept_id"]])
+        else:
+            done = store.last_result(rid, slug, q["id"]) == "correct"
+        if done:
+            skipped += 1
+        else:
+            questions.append(q)
+    concepts = list(canon.values())
+    share = (sum(not store.is_mastered(c) for c in concepts) / len(concepts)) if concepts else 0.0
+    return {
+        "slug": slug,
+        "novelty": _novelty(share) if concepts else "low",
+        "est_minutes": math.ceil(len(questions) * _MINUTES_PER_QUESTION),
+        "questions": questions,
+        "skipped": skipped,
+        "stale": _is_stale(root, packet),
+    }
+
+
+def record_answer(root: Path, store: ProgressStore, slug: str, question_id: str, result: Result) -> None:
+    packet = load_packet(root, slug)
+    q = next((q for q in packet.get("questions", []) if q.get("id") == question_id), None)
+    if q is None:
+        raise ValueError(f"unknown question id '{question_id}'")
+    canon = _canonical_ids(store, packet)
+    store.record_attempt(repo_id(root), slug, question_id, canon.get(q.get("concept_id")), result)
+
+
+def summarize(root: Path, store: ProgressStore, slug: str) -> dict:
+    packet = load_packet(root, slug)
+    canon = _canonical_ids(store, packet)
+    solid, weak = [], []
+    for c in packet.get("concepts", []):
+        (solid if store.is_mastered(canon[c["id"]]) else weak).append(c.get("name", c["id"]))
+    return {
+        "solid": solid,
+        "weak": weak,
+        "learning_debt": len(plan_walk(root, store, slug)["questions"]),
+        "walked": store.has_attempts(repo_id(root), slug),
+    }
