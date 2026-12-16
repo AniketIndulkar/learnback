@@ -64,6 +64,8 @@ def validate_packet(data: dict) -> list[str]:
     for i, c in enumerate(_list_of_dicts(errs, data, "concepts")):
         where = f"concepts[{i}]"
         _require(errs, where, c, ("id", "name", "explanation", "why_needed"))
+        if c.get("id") in concept_ids:
+            errs.append(f"{where}: duplicate concept id '{c.get('id')}'")
         concept_ids.add(c.get("id"))
         if not _str_list(c.get("aliases", [])):
             errs.append(f"{where}: 'aliases' must be a list of strings")
@@ -88,6 +90,8 @@ def validate_packet(data: dict) -> list[str]:
     for i, d in enumerate(_list_of_dicts(errs, data, "decisions")):
         where = f"decisions[{i}]"
         _require(errs, where, d, ("id", "choice", "why"))
+        if d.get("id") in decision_ids:
+            errs.append(f"{where}: duplicate decision id '{d.get('id')}'")
         decision_ids.add(d.get("id"))
         alts = d.get("alternatives")
         if not isinstance(alts, list) or not all(
@@ -123,20 +127,43 @@ def validate_packet(data: dict) -> list[str]:
     return errs
 
 
+DRAFT_NAME = ".draft.json"
+LEARN_GITIGNORE_LINE = "**/.draft.json"
+
+
+def ensure_learn_gitignore(root: Path) -> bool:
+    """Keep agent drafts (unredacted) out of git. Returns True if the file was changed."""
+    gi = Path(root) / ".learn" / ".gitignore"
+    existing = gi.read_text() if gi.exists() else ""
+    if LEARN_GITIGNORE_LINE in existing.splitlines():
+        return False
+    gi.parent.mkdir(parents=True, exist_ok=True)
+    prefix = "" if not existing or existing.endswith("\n") else "\n"
+    gi.write_text(existing + prefix + LEARN_GITIGNORE_LINE + "\n")
+    return True
+
+
 def finalize_packet(root: Path, slug: str) -> FinalizeResult:
+    """Validate the agent's draft (or an existing packet), redact, re-validate, then publish."""
     pdir = Path(root) / ".learn" / slug
-    pfile = pdir / "packet.json"
+    ensure_learn_gitignore(root)
+    draft, pfile = pdir / DRAFT_NAME, pdir / "packet.json"
+    source = draft if draft.exists() else pfile
     try:
-        data = json.loads(pfile.read_text())
+        data = json.loads(source.read_text())
     except FileNotFoundError:
-        return FinalizeResult([f"no packet at .learn/{slug}/packet.json"])
+        return FinalizeResult([f"no draft at .learn/{slug}/{DRAFT_NAME}"])
     except ValueError as e:
-        return FinalizeResult([f"packet.json is not valid JSON: {e}"])
+        return FinalizeResult([f"{source.name} is not valid JSON: {e}"])
     errors = validate_packet(data)
     if errors:
         return FinalizeResult(errors)
     clean, report = redact_obj(data, load_config(root))
+    errors = [f"after redaction: {e}" for e in validate_packet(clean)]
+    if errors:
+        return FinalizeResult(errors + ["redaction changed ids or references; reword them so they are not secret-like"])
     pfile.write_text(json.dumps(clean, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
     md_path = pdir / "packet.md"
     md_path.write_text(render_markdown(clean))
+    draft.unlink(missing_ok=True)
     return FinalizeResult([], report, md_path)

@@ -28,9 +28,7 @@ def _log_session(root: Path) -> str:
     sid = capture.get_active(rid, slug)
     if sid and capture.capture_path(sid).exists():
         return sid
-    sid = f"manual-{rid}-{slug}"
-    capture.ensure_session(sid, root)
-    return sid
+    return capture.ensure_session(f"manual-{rid}-{slug}", root)
 
 
 def cmd_log(args: argparse.Namespace) -> int:

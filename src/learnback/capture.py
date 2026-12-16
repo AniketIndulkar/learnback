@@ -1,6 +1,8 @@
 """Raw, local, unredacted session capture in ~/.learn/sessions (never committed)."""
 import json
+import os
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -20,20 +22,48 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+RETENTION_DAYS = 30
+_PRIVATE_FILE = 0o600
+
+
 def _write_line(path: Path, obj: dict) -> None:
-    with path.open("a", encoding="utf-8") as f:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, _PRIVATE_FILE)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
         f.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
 
-def ensure_session(session_id: str, root: Path) -> None:
-    path = capture_path(session_id)
+def ensure_session(session_id: str, root: Path) -> str:
+    """Make sure a capture file exists for this session on the CURRENT branch; return its id.
+
+    A session that switches branch rolls over to `<session_id>--<slug>`, so work on branch B
+    never lands in branch A's packet.
+    """
     branch = current_branch(root)
     slug = branch_slug(branch, head_sha(root))
     rid = repo_id(root)
-    if not path.exists():
-        _write_line(path, {"type": "meta", "session_id": session_id, "repo_id": rid,
-                           "repo_root": str(Path(root).resolve()), "branch": branch, "slug": slug})
-    set_active(rid, slug, session_id)
+    effective = session_id
+    first = read_meta(session_id)
+    if first and first.get("slug") != slug:
+        effective = f"{session_id}--{slug}"
+    if not capture_path(effective).exists():
+        _write_line(capture_path(effective), {"type": "meta", "session_id": effective, "repo_id": rid,
+                                              "repo_root": str(Path(root).resolve()), "branch": branch,
+                                              "slug": slug})
+    set_active(rid, slug, effective)
+    return effective
+
+
+def prune_old(days: int = RETENTION_DAYS) -> int:
+    cutoff = time.time() - days * 86400
+    removed = 0
+    for f in paths.sessions_dir().glob("*.jsonl"):
+        try:
+            if f.stat().st_mtime < cutoff:
+                f.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 def append_event(session_id: str, event: dict) -> None:

@@ -23,8 +23,8 @@ learn init            # opt this repo in (capture is off everywhere else)
 
 1. Work with Claude Code as usual. Hooks quietly record files changed, docs read and commands run,
    and Claude logs design forks and concepts with `learn log`.
-2. When the feature is ready, run `/learn`. Claude writes `.learn/<branch>/packet.json` and
-   `packet.md`; Learnback validates and redacts them.
+2. When the feature is ready, run `/learn`. Claude writes a gitignored draft; Learnback validates,
+   redacts and publishes it as `.learn/<branch>/packet.json` and `packet.md`.
 3. Review `.learn/` and commit it with your change.
 4. Run `/learn-walk`. Answer trace, decision and concept questions, and get graded with pointers
    into the code. Stop any time; it resumes.
@@ -34,9 +34,13 @@ Teammates can run `/learn-walk` on a packet you committed. Their progress is the
 ## Privacy
 
 - **Opt-in per repo.** Hooks do nothing in repos without `.learn/`.
-- **Raw capture stays local** in `~/.learn/sessions/` and is deleted once its redacted fragment is written.
-- **Redaction is mandatory** before anything is written to `.learn/` (keys, tokens, JWTs, emails,
-  internal URLs, high-entropy strings, plus your own patterns in `.learn/config`).
+- **Raw capture stays local** in `~/.learn/sessions/` (owner-only permissions). It is deleted once its
+  redacted fragment is written, and pruned after 30 days otherwise. Prompts and command output are
+  never committed.
+- **Redaction is mandatory** before anything is written to `.learn/`: keys, tokens, JWTs, hex and
+  high-entropy secrets, credential URLs, internal URLs, emails, phone numbers, card numbers (Luhn),
+  IBANs, UK NI numbers, passport numbers and dates of birth, plus your own patterns in `.learn/config`.
+  Still review `.learn/` before committing.
 - **Scores are private.** Mastery and learning debt live in `~/.learn/progress.db`, are never
   committed, and are never sent anywhere. Committed packets never describe a person.
 

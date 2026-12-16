@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+from .packet import ensure_learn_gitignore
+
 GITATTRIBUTES_LINE = ".learn/** linguist-generated=true"
 DEFAULT_CONFIG = {"allowed_domains": [], "extra_patterns": [], "base_branch": None}
 
@@ -16,6 +18,8 @@ def init_repo(root: Path) -> list[str]:
     if not config.exists():
         config.write_text(json.dumps(DEFAULT_CONFIG, indent=2) + "\n")
         actions.append("created .learn/config (redaction rules, base branch)")
+    if ensure_learn_gitignore(root):
+        actions.append("created .learn/.gitignore (agent drafts are never committed)")
     attrs = root / ".gitattributes"
     existing = attrs.read_text() if attrs.exists() else ""
     if GITATTRIBUTES_LINE not in existing.splitlines():

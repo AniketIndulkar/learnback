@@ -15,19 +15,60 @@ DEFAULT_ALLOWED_DOMAINS = frozenset({
 })
 
 _NOT_PLACEHOLDER = r"(?!\[REDACTED)"
+_SECRETISH = r"(?=[^\s\"']*[0-9A-Z])"  # value has a digit or capital: plain lowercase words are prose
 _PATTERNS: list[tuple[str, re.Pattern]] = [
     ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S)),
     ("aws_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("jwt", re.compile(r"\beyJ[\w-]+\.[\w-]+\.[\w-]+")),
-    ("bearer", re.compile(r"\bBearer\s+" + _NOT_PLACEHOLDER + r"\S+")),
+    ("bearer", re.compile(r"\bBearer\s+" + _NOT_PLACEHOLDER + r"(?=[\w.~+/=-]*[\d.~+/=-])[\w.~+/=-]{16,}")),
 ]
-_SECRET_ASSIGNMENT = re.compile(
-    r"(?i)\b(\w*(?:key|secret|token|password|passwd)\w*)(\s*[:=]\s*[\"']?)" + _NOT_PLACEHOLDER + r"([^\s\"']{6,})"
-)
-_EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
-_URL = re.compile(r"https?://[^\s)\"'<>\]]+")
+_CREDENTIAL_URL = re.compile(r"\b([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s:@]+:[^@\s/]+@")
+_VALUE_AFTER: list[tuple[str, re.Pattern]] = [
+    ("secret_assignment", re.compile(
+        r"\b(\w*(?i:key|secret|token|password|passwd)\w*)(\s*[:=]\s*[\"']?)" + _NOT_PLACEHOLDER + _SECRETISH
+        + r"([^\s\"']{6,})")),
+    ("password", re.compile(r"\b((?i:password|passwd|pwd))(\s+)" + _NOT_PLACEHOLDER + _SECRETISH + r"([^\s\"']{4,})")),
+    ("password", re.compile(r"(\s)(-p)" + _SECRETISH + r"(\S{4,})")),
+    ("dob", re.compile(r"\b((?i:dob|d\.o\.b\.|date of birth|born(?: on)?))([:\s]+)(\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4})")),
+    ("passport", re.compile(r"\b((?i:passport)(?:\s*(?i:no|number|#))?)([:\s#.]+)([A-Z0-9]{6,9})\b")),
+]
+_CARD = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
+_NI = re.compile(r"\b[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D]\b")
+_PHONE = re.compile(r"\+\d{1,3}(?:[\s-]?\d){8,12}\b")
+_EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b")
+_URL = re.compile(r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s)\"'<>\]]+")
+_HEX = re.compile(r"\b[0-9a-fA-F]{32,}\b")
+_GIT_SHA_LEN = 40
 _TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{32,}")
 _ENTROPY_MIN = 4.0
+_SEGMENT_MIN = 20
+
+
+def _luhn_ok(digits: str) -> bool:
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        d = int(ch)
+        if i % 2:
+            d = d * 2 - 9 if d > 4 else d * 2
+        total += d
+    return total % 10 == 0
+
+
+def _iban_ok(raw: str) -> bool:
+    s = raw.replace(" ", "")
+    if not 15 <= len(s) <= 34:
+        return False
+    rearranged = s[4:] + s[:4]
+    try:
+        return int("".join(str(int(c, 36)) for c in rearranged)) % 97 == 1
+    except ValueError:
+        return False
+
+
+def _looks_secret(tok: str) -> bool:
+    return (len(tok) >= _SEGMENT_MIN and any(c.isdigit() for c in tok) and any(c.isupper() for c in tok)
+            and any(c.islower() for c in tok) and _entropy(tok) > _ENTROPY_MIN)
 
 
 @dataclass
@@ -82,23 +123,37 @@ def _host_allowed(url: str, allowed: set[str]) -> bool:
 
 def redact_text(text: str, cfg: RedactConfig) -> tuple[str, RedactionReport]:
     report = RedactionReport()
-    for kind, pattern in _PATTERNS:
-        text, n = pattern.subn(_placeholder(kind), text)
+
+    def sub(kind: str, pattern: re.Pattern, repl, t: str) -> str:
+        t, n = pattern.subn(repl, t)
         report.add(kind, n)
+        return t
 
-    text, n = _SECRET_ASSIGNMENT.subn(lambda m: m.group(1) + m.group(2) + _placeholder("secret_assignment"), text)
-    report.add("secret_assignment", n)
+    for kind, pattern in _PATTERNS:
+        text = sub(kind, pattern, _placeholder(kind), text)
+    for kind, pattern in _VALUE_AFTER:
+        text = sub(kind, pattern, lambda m, k=kind: m.group(1) + m.group(2) + _placeholder(k), text)
 
-    text, n = _EMAIL.subn(_placeholder("email"), text)
-    report.add("email", n)
+    def _checked(kind: str, ok):
+        def repl(m: re.Match) -> str:
+            if not ok(m.group(0)):
+                return m.group(0)
+            report.add(kind)
+            return _placeholder(kind)
+        return repl
 
-    def _url(m: re.Match) -> str:
-        if _host_allowed(m.group(0), cfg.allowed_domains):
-            return m.group(0)
-        report.add("url")
-        return _placeholder("url")
+    text = _CARD.sub(_checked("card", lambda v: 13 <= len(re.sub(r"\D", "", v)) <= 19
+                              and _luhn_ok(re.sub(r"\D", "", v))), text)
+    text = _IBAN.sub(_checked("iban", _iban_ok), text)
+    text = sub("national_insurance", _NI, _placeholder("national_insurance"), text)
+    text = sub("phone", _PHONE, _placeholder("phone"), text)
+    text = sub("email", _EMAIL, _placeholder("email"), text)
 
-    text = _URL.sub(_url, text)
+    def _url_allowed(url: str) -> bool:
+        return url.lower().startswith(("http://", "https://")) and _host_allowed(url, cfg.allowed_domains)
+
+    text = _URL.sub(_checked("url", lambda u: not _url_allowed(u)), text)
+    text = sub("credentials", _CREDENTIAL_URL, lambda m: m.group(1) + _placeholder("credentials") + "@", text)
 
     for raw in cfg.extra_patterns:
         try:
@@ -107,14 +162,14 @@ def redact_text(text: str, cfg: RedactConfig) -> tuple[str, RedactionReport]:
             continue
         report.add("custom", n)
 
-    def _token(m: re.Match) -> str:
-        tok = m.group(0)
-        if "REDACTED" in tok or _entropy(tok) <= _ENTROPY_MIN:
-            return tok
-        report.add("high_entropy")
-        return _placeholder("high_entropy")
+    text = _HEX.sub(_checked("hex_secret", lambda h: len(h) != _GIT_SHA_LEN), text)
 
-    text = _TOKEN.sub(_token, text)
+    def _token_secret(tok: str) -> bool:
+        if "REDACTED" in tok:
+            return False
+        return any(_looks_secret(seg) for seg in tok.split("/")) if "/" in tok else _looks_secret(tok)
+
+    text = _TOKEN.sub(_checked("high_entropy", _token_secret), text)
     return text, report
 
 

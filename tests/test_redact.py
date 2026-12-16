@@ -10,7 +10,7 @@ def test_private_key_block():
 
 def test_aws_jwt_bearer_email():
     t, _ = redact_text(
-        "AKIAABCDEFGHIJKLMNOP eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc Bearer abc.def-123 a.b@corp.com", CFG
+        "AKIAABCDEFGHIJKLMNOP eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc Bearer abc.def-1234567890xyz a.b@corp.com", CFG
     )
     for k in ["aws_key", "jwt", "bearer", "email"]:
         assert f"[REDACTED:{k}]" in t

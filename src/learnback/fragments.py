@@ -47,10 +47,8 @@ def _fragment(session_id: str, meta: dict, events: list[dict], root: Path) -> di
         "session_id": session_id,
         "branch": meta.get("branch"),
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "prompts": [e.get("text", "") for e in events if e.get("type") == "prompt"],
         "files_changed": files,
-        "commands": [{"command": e.get("command", ""), "output": e.get("output", "")}
-                     for e in events if e.get("type") == "command"],
+        "commands": [e.get("command", "") for e in events if e.get("type") == "command"],
         "docs_read": [e.get("url") or e.get("query") for e in events
                       if e.get("type") == "doc_read" and (e.get("url") or e.get("query"))],
         "decisions": [_strip(e) for e in events if e.get("type") == "decision"],
@@ -85,6 +83,23 @@ def write_fragments(root: Path) -> FragmentResult:
     return result
 
 
+def _local_capture(root: Path, slug: str) -> list[dict]:
+    """Prompts and command output for /learn to read. Local only: never written to a fragment."""
+    out = []
+    for sid in capture.sessions_for(repo_id(root), slug):
+        events = capture.read_events(sid)
+        out.append({
+            "session_id": sid,
+            "prompts": [e.get("text", "") for e in events if e.get("type") == "prompt"],
+            "commands": [{"command": e.get("command", ""), "output": e.get("output", "")}
+                         for e in events if e.get("type") == "command"],
+            "decisions": [_strip(e) for e in events if e.get("type") == "decision"],
+            "concepts": [_strip(e) for e in events if e.get("type") == "concept"],
+            "docs_read": [e.get("url") or e.get("query") for e in events if e.get("type") == "doc_read"],
+        })
+    return out
+
+
 def _configured_base(root: Path) -> str | None:
     try:
         return json.loads((root / ".learn" / "config").read_text()).get("base_branch")
@@ -113,7 +128,8 @@ def build_context(root: Path) -> dict:
         "head_sha": head_sha(root),
         "base_ref": base,
         "diff_stat": _git(root, "diff", "--stat", f"{base}...HEAD") or "",
+        "local_capture": _local_capture(root, slug),
         "fragments": fragments,
         "existing_packet": existing,
-        "packet_path": f".learn/{slug}/packet.json",
+        "packet_path": f".learn/{slug}/.draft.json",
     }
