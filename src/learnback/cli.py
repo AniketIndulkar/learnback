@@ -3,7 +3,9 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import capture
+import json
+
+from . import capture, hooks
 from .repo import branch_slug, current_branch, head_sha, is_initialized, repo_id, repo_root
 
 
@@ -40,6 +42,21 @@ def cmd_log(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_hook(args: argparse.Namespace) -> int:
+    """Never fails: a hook must not break or slow the Claude Code session."""
+    try:
+        raw = sys.stdin.read()
+        payload = json.loads(raw) if raw.strip() else {}
+        if not isinstance(payload, dict):
+            payload = {}
+        out = hooks.handle_hook(args.event, payload, Path.cwd())
+        if out:
+            print(out)
+    except BaseException:  # noqa: BLE001 - deliberate: hooks must always exit 0
+        pass
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="learn", description="Learning packets for AI-built code.")
     sub = parser.add_subparsers(dest="command")
@@ -56,6 +73,10 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--why-needed", required=True)
     c.add_argument("--source", action="append")
     log.set_defaults(func=cmd_log)
+
+    hook = sub.add_parser("hook", help="Claude Code hook entrypoint (reads hook JSON on stdin)")
+    hook.add_argument("event")
+    hook.set_defaults(func=cmd_hook)
     return parser
 
 
