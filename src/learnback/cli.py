@@ -6,6 +6,7 @@ from pathlib import Path
 import json
 
 from . import capture, hooks
+from .initcmd import init_repo
 from .repo import branch_slug, current_branch, head_sha, is_initialized, repo_id, repo_root
 
 
@@ -57,9 +58,24 @@ def cmd_hook(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_init(args: argparse.Namespace) -> int:
+    root = repo_root(Path.cwd())
+    if root is None:
+        print("not a git repository")
+        return 1
+    actions = init_repo(root)
+    for a in actions:
+        print(a)
+    if not actions:
+        print(".learn/ already initialized")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="learn", description="Learning packets for AI-built code.")
     sub = parser.add_subparsers(dest="command")
+
+    sub.add_parser("init", help="turn on capture for this repo").set_defaults(func=cmd_init)
 
     log = sub.add_parser("log", help="log a decision or concept (used by the agent)")
     log_sub = log.add_subparsers(dest="log_kind", required=True)
