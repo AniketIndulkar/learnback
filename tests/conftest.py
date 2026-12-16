@@ -26,3 +26,37 @@ def learn_home(tmp_path: Path, monkeypatch) -> Path:
     home = tmp_path / "learn-home"
     monkeypatch.setenv("LEARN_HOME", str(home))
     return home
+
+
+@pytest.fixture
+def initialized_repo(git_repo: Path) -> Path:
+    (git_repo / ".learn").mkdir()
+    return git_repo
+
+
+class CliResult:
+    def __init__(self, exit_code: int, stdout: str):
+        self.exit_code = exit_code
+        self.stdout = stdout
+
+
+@pytest.fixture
+def run_cli(monkeypatch):
+    import contextlib
+    import io
+    import sys
+
+    from learnback import cli
+
+    def _run(args: list[str], cwd: Path, stdin: str = "") -> CliResult:
+        monkeypatch.chdir(cwd)
+        monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                code = cli.main(args)
+            except SystemExit as e:  # argparse errors
+                code = e.code if isinstance(e.code, int) else 1
+        return CliResult(code or 0, out.getvalue())
+
+    return _run
