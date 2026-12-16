@@ -6,6 +6,7 @@ from pathlib import Path
 import json
 
 from . import capture, hooks
+from .fragments import build_context, write_fragments
 from .initcmd import init_repo
 from .repo import branch_slug, current_branch, head_sha, is_initialized, repo_id, repo_root
 
@@ -71,6 +72,34 @@ def cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _require_initialized() -> Path | None:
+    root = _initialized_root(Path.cwd())
+    if root is None:
+        print("this repo is not set up for Learnback; run `learn init` first")
+    return root
+
+
+def cmd_fragment_write(args: argparse.Namespace) -> int:
+    root = _require_initialized()
+    if root is None:
+        return 1
+    res = write_fragments(root)
+    if not res.written:
+        print("no new session capture for this branch")
+    for path in res.written:
+        print(f"wrote {path.relative_to(root)}")
+    print(res.report.summary())
+    return 0
+
+
+def cmd_context(args: argparse.Namespace) -> int:
+    root = _require_initialized()
+    if root is None:
+        return 1
+    print(json.dumps(build_context(root), indent=2, ensure_ascii=False))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="learn", description="Learning packets for AI-built code.")
     sub = parser.add_subparsers(dest="command")
@@ -89,6 +118,12 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--why-needed", required=True)
     c.add_argument("--source", action="append")
     log.set_defaults(func=cmd_log)
+
+    frag = sub.add_parser("fragment", help="write redacted session fragments for this branch")
+    frag_sub = frag.add_subparsers(dest="fragment_cmd", required=True)
+    frag_sub.add_parser("write").set_defaults(func=cmd_fragment_write)
+
+    sub.add_parser("context", help="print packet-build context as JSON").set_defaults(func=cmd_context)
 
     hook = sub.add_parser("hook", help="Claude Code hook entrypoint (reads hook JSON on stdin)")
     hook.add_argument("event")
