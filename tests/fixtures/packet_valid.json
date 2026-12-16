@@ -1,0 +1,80 @@
+{
+  "meta": {
+    "slug": "main",
+    "branch": "feature/pki-cert-pinning",
+    "commit_sha": "1111111111111111111111111111111111111111",
+    "generated_at": "2026-12-16T10:00:00+00:00",
+    "agent": "claude-code"
+  },
+  "concepts": [
+    {
+      "id": "certificate-pinning",
+      "name": "Certificate pinning",
+      "aliases": ["cert pinning"],
+      "explanation": "The app only trusts server certificates chaining to a key it ships with, not any CA the device trusts.",
+      "why_needed": "Stops a malicious or compromised CA from intercepting identity-document uploads.",
+      "resources": [
+        {"title": "OWASP Pinning Cheat Sheet", "kind": "reference", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Pinning_Cheat_Sheet.html"},
+        {"title": "Where the pin is checked", "kind": "code", "pointer": "ssl/TrustManagerFactoryProvider.kt:42"}
+      ],
+      "code_pointers": ["ssl/TrustManagerFactoryProvider.kt:42"]
+    },
+    {
+      "id": "chain-of-trust",
+      "name": "Chain of trust",
+      "aliases": [],
+      "explanation": "A leaf certificate is trusted because an intermediate signed it, and a root signed the intermediate.",
+      "why_needed": "Pinning the intermediate only makes sense if you know where it sits in the chain.",
+      "resources": [
+        {"title": "RFC 5280 section 6", "kind": "reference", "url": "https://datatracker.ietf.org/doc/html/rfc5280#section-6"}
+      ],
+      "code_pointers": []
+    }
+  ],
+  "codebase_path": [
+    {"step": "Server returns TLS certificate chain", "role": "Network layer receives chain during handshake", "files": []},
+    {"step": "TrustManagerFactoryProvider", "role": "Validates chain and checks intermediate pin", "files": ["ssl/TrustManagerFactoryProvider.kt"]},
+    {"step": "PkiRepository", "role": "Uses the verified connection to fetch signing certs", "files": ["pki/PkiRepository.kt"]}
+  ],
+  "decisions": [
+    {
+      "id": "pin-intermediate",
+      "choice": "Pin the intermediate CA public key",
+      "why": "Leaf certificates rotate about every 90 days; the intermediate is stable for years.",
+      "alternatives": [
+        {"option": "Pin the leaf certificate", "cost": "Every rotation forces an app update or breaks the app"},
+        {"option": "No pinning", "cost": "Any trusted CA could intercept traffic"}
+      ],
+      "files": ["ssl/TrustManagerFactoryProvider.kt"]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-trace-1",
+      "kind": "trace",
+      "prompt": "The server returns its certificate chain. Which class sees it first?",
+      "options": ["PkiRepository", "TrustManagerFactoryProvider", "NetworkModule"],
+      "answer_index": 1,
+      "step": "TrustManagerFactoryProvider",
+      "explanation": "Chain validation happens inside the TLS handshake, before any repository code runs.",
+      "pointer": "ssl/TrustManagerFactoryProvider.kt:42"
+    },
+    {
+      "id": "q-decision-1",
+      "kind": "decision",
+      "prompt": "Why pin the intermediate CA and not the leaf? What would leaf pinning cost?",
+      "decision_id": "pin-intermediate",
+      "reference_answer": "LEAF-ROTATES-90-DAYS-forced-updates",
+      "explanation": "Leaf certs rotate often; pinning them couples releases to certificate rotation.",
+      "pointer": "ssl/TrustManagerFactoryProvider.kt:42"
+    },
+    {
+      "id": "q-concept-1",
+      "kind": "concept",
+      "prompt": "In one or two sentences, what does certificate pinning protect against?",
+      "concept_id": "certificate-pinning",
+      "reference_answer": "A-COMPROMISED-CA-issuing-a-fake-cert",
+      "explanation": "Without pinning, any CA in the device store can vouch for an attacker's server."
+    }
+  ]
+}

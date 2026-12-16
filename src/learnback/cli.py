@@ -8,6 +8,7 @@ import json
 from . import capture, hooks
 from .fragments import build_context, write_fragments
 from .initcmd import init_repo
+from .packet import finalize_packet
 from .repo import branch_slug, current_branch, head_sha, is_initialized, repo_id, repo_root
 
 
@@ -100,6 +101,21 @@ def cmd_context(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_packet_finalize(args: argparse.Namespace) -> int:
+    root = _require_initialized()
+    if root is None:
+        return 1
+    res = finalize_packet(root, args.slug or _slug(root))
+    if res.errors:
+        print("packet.json has problems:")
+        for e in res.errors:
+            print(f"- {e}")
+        return 1
+    print(f"wrote {res.md_path.relative_to(root)}")
+    print(res.report.summary())
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="learn", description="Learning packets for AI-built code.")
     sub = parser.add_subparsers(dest="command")
@@ -122,6 +138,12 @@ def build_parser() -> argparse.ArgumentParser:
     frag = sub.add_parser("fragment", help="write redacted session fragments for this branch")
     frag_sub = frag.add_subparsers(dest="fragment_cmd", required=True)
     frag_sub.add_parser("write").set_defaults(func=cmd_fragment_write)
+
+    pk = sub.add_parser("packet", help="validate, redact and render packet.json")
+    pk_sub = pk.add_subparsers(dest="packet_cmd", required=True)
+    fin = pk_sub.add_parser("finalize")
+    fin.add_argument("--slug")
+    fin.set_defaults(func=cmd_packet_finalize)
 
     sub.add_parser("context", help="print packet-build context as JSON").set_defaults(func=cmd_context)
 
