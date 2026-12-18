@@ -45,8 +45,9 @@ def test_plugin_manifests_valid():
     for groups in hooks.values():
         for group in groups:
             for h in group["hooks"]:
-                parts = h["command"].split()
-                assert h["type"] == "command" and parts[:2] == ["learn", "hook"] and parts[2] in EVENTS
+                wrapper, event = h["command"].rsplit(" ", 1)
+                assert h["type"] == "command" and event in EVENTS
+                assert wrapper == 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-learn.sh"'
     for cmd in ("learn.md", "learn-walk.md"):
         text = (ROOT / "plugin/commands" / cmd).read_text()
         assert text.startswith("---\n") and "description:" in text

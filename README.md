@@ -14,6 +14,10 @@ pipx install git+https://github.com/AniketIndulkar/learnback   # provides the `l
 Then add the `plugin/` directory of this repo as a Claude Code plugin. It registers the capture
 hooks and two commands: `/learn` and `/learn-walk`.
 
+The hooks look for `learn` on your PATH, then in `$PIPX_BIN_DIR`, `~/.local/bin`, `/opt/homebrew/bin`
+and `/usr/local/bin`, so they also work when Claude Code is opened from the Dock. If `learn` is
+missing, you get a warning at session start in repos that use Learnback.
+
 ## Quickstart
 
 ```bash
@@ -40,6 +44,7 @@ Teammates can run `/learn-walk` on a packet you committed. Their progress is the
 - **Redaction is mandatory** before anything is written to `.learn/`: keys, tokens, JWTs, hex and
   high-entropy secrets, credential URLs, internal URLs, emails, phone numbers, card numbers (Luhn),
   IBANs, UK NI numbers, passport numbers and dates of birth, plus your own patterns in `.learn/config`.
+  Absolute paths are made repo-relative, and home folders become `~`, so your username stays out.
   Still review `.learn/` before committing.
 - **Scores are private.** Mastery and learning debt live in `~/.learn/progress.db`, are never
   committed, and are never sent anywhere. Committed packets never describe a person.

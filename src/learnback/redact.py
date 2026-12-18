@@ -45,6 +45,15 @@ _ENTROPY_MIN = 4.0
 _SEGMENT_MIN = 20
 
 
+_PATH_END = r"(?![\w-]|\.\w)"  # so /repo does not match inside /repo-other or /repo.bak
+# Any user's home folder. http(s) URLs are matched first and left alone: /home/ is common in web paths.
+_ANY_HOME = re.compile(
+    r"(?P<keep>https?://\S+)"
+    r"|(?<![\w.~/-])(?:/Users/[^/\s\"'`:;,)]+|/home/[^/\s\"'`:;,)]+(?=/))"
+    r"|\b[A-Za-z]:\\+Users\\+[^\\\s\"'`:;,)]+"
+)
+
+
 def _luhn_ok(digits: str) -> bool:
     total = 0
     for i, ch in enumerate(reversed(digits)):
@@ -75,6 +84,7 @@ def _looks_secret(tok: str) -> bool:
 class RedactConfig:
     allowed_domains: set[str]
     extra_patterns: list[str]
+    root: Path | None = None  # repo root: absolute paths inside it are made relative
 
 
 @dataclass
@@ -104,7 +114,7 @@ def load_config(root: Path) -> RedactConfig:
         extra = [str(p) for p in data.get("extra_patterns") or []]
     except (OSError, ValueError, AttributeError):
         pass
-    return RedactConfig(allowed, extra)
+    return RedactConfig(allowed, extra, Path(root).resolve())
 
 
 def _placeholder(kind: str) -> str:
@@ -121,8 +131,30 @@ def _host_allowed(url: str, allowed: set[str]) -> bool:
     return any(host == d or host.endswith("." + d) for d in allowed)
 
 
+def _strip_local_paths(text: str, root: Path | None, report: RedactionReport) -> str:
+    """Repo paths become relative; home folders become ~. Both would reveal the username."""
+    if root:
+        prefix = re.escape(str(root))
+        text = re.sub(prefix + r"/(?=[\w.@-])", "", text)
+        text = re.sub(prefix + _PATH_END, ".", text)
+
+    home = Path.home()
+    if len(home.parts) > 2:  # skip /root and /, which name nobody and would over-match
+        text, n = re.subn(re.escape(str(home)) + _PATH_END, "~", text)
+        report.add("home_path", n)
+
+    def to_tilde(m: re.Match) -> str:
+        if m.group("keep"):
+            return m.group(0)
+        report.add("home_path")
+        return "~"
+
+    return _ANY_HOME.sub(to_tilde, text)
+
+
 def redact_text(text: str, cfg: RedactConfig) -> tuple[str, RedactionReport]:
     report = RedactionReport()
+    text = _strip_local_paths(text, cfg.root, report)
 
     def sub(kind: str, pattern: re.Pattern, repl, t: str) -> str:
         t, n = pattern.subn(repl, t)

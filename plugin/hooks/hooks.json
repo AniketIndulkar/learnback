@@ -1,19 +1,19 @@
 {
   "hooks": {
     "SessionStart": [
-      {"hooks": [{"type": "command", "command": "learn hook session-start", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-learn.sh\" session-start", "timeout": 5}]}
     ],
     "UserPromptSubmit": [
-      {"hooks": [{"type": "command", "command": "learn hook user-prompt", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-learn.sh\" user-prompt", "timeout": 5}]}
     ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|WebFetch|WebSearch",
-        "hooks": [{"type": "command", "command": "learn hook post-tool", "timeout": 5}]
+        "hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-learn.sh\" post-tool", "timeout": 5}]
       }
     ],
     "PreCompact": [
-      {"hooks": [{"type": "command", "command": "learn hook pre-compact", "timeout": 5}]}
+      {"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-learn.sh\" pre-compact", "timeout": 5}]}
     ]
   }
 }

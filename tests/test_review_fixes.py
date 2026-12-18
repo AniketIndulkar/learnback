@@ -62,7 +62,7 @@ def test_c1_bash_output_uses_stdout_not_dict_repr(initialized_repo, learn_home):
 def test_i1_paths_and_identifiers_survive():
     for s in ["src/main/kotlin/com/acme/identity/passport/NfcChipReader.kt:42",
               "verifyDocumentAuthenticityWithMrzChecksum",
-              "/Users/dev/src/main/java/com/example/Foo.kt"]:
+              "feature/identity/src/main/java/com/example/Foo.kt"]:
         assert red(s) == s, s
     assert "[REDACTED:high_entropy]" in red("Zx9Qp2Lm8Rt4Vb7Nc1Kd5Hf3Jg6Ws0Ye")
 

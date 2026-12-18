@@ -24,12 +24,13 @@ def packet_dir(root: Path, slug: str) -> Path:
 
 
 def _relative(path: str | None, root: Path) -> str | None:
+    """Repo-relative path, or None for files outside the repo: they are not part of this change."""
     if not path:
         return None
     try:
-        return str(Path(path).resolve().relative_to(root.resolve()))
+        return str((root / path).resolve().relative_to(root.resolve()))
     except (ValueError, OSError):
-        return path
+        return None
 
 
 def _strip(ev: dict) -> dict:
