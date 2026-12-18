@@ -7,12 +7,22 @@ through it with questions before you merge.
 
 ## Install
 
+Install the `learn` command, with whichever of these you have:
+
 ```bash
-pipx install git+https://github.com/AniketIndulkar/learnback   # provides the `learn` command
+uv tool install git+https://github.com/AniketIndulkar/learnback
+pipx install git+https://github.com/AniketIndulkar/learnback
 ```
 
-Then add the `plugin/` directory of this repo as a Claude Code plugin. It registers the capture
-hooks and three commands: `/learn`, `/learn-walk` and `/learn-review`.
+Then install the Claude Code plugin for all your projects:
+
+```bash
+claude plugin marketplace add AniketIndulkar/learnback
+claude plugin install learnback@learnback
+```
+
+Restart Claude Code afterwards. The plugin adds the capture hooks and three commands: `/learn`,
+`/learn-walk` and `/learn-review`. It does nothing in a repo until you run `learn init` there.
 
 The hooks look for `learn` on your PATH, then in `$PIPX_BIN_DIR`, `~/.local/bin`, `/opt/homebrew/bin`
 and `/usr/local/bin`, so they also work when Claude Code is opened from the Dock. If `learn` is

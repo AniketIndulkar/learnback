@@ -40,6 +40,8 @@ def test_full_flow(git_repo, learn_home, run_cli):
 def test_plugin_manifests_valid():
     manifest = json.loads((ROOT / "plugin/.claude-plugin/plugin.json").read_text())
     assert manifest["name"] == "learnback" and manifest["version"] == "0.1.0"
+    market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
+    assert [(p["name"], p["source"]) for p in market["plugins"]] == [(manifest["name"], "./plugin")]
     hooks = json.loads((ROOT / "plugin/hooks/hooks.json").read_text())["hooks"]
     assert set(hooks) == {"SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact"}
     for groups in hooks.values():

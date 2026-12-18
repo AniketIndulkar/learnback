@@ -1,0 +1,12 @@
+{
+  "name": "learnback",
+  "description": "Learning packets for AI-built code",
+  "owner": {"name": "Aniket Indulkar"},
+  "plugins": [
+    {
+      "name": "learnback",
+      "source": "./plugin",
+      "description": "Capture decisions and concepts while your AI agent works, then walk through them before you merge."
+    }
+  ]
+}
