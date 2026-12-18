@@ -10,7 +10,7 @@ from .fragments import build_context, write_fragments
 from .initcmd import init_repo
 from .packet import finalize_packet
 from .progress import ProgressStore
-from .walk import plan_walk, record_answer, summarize
+from .walk import plan_walk, record_answer, reveal_question, summarize
 from .repo import branch_slug, current_branch, head_sha, is_initialized, repo_id, repo_root
 
 
@@ -125,6 +125,8 @@ def cmd_walk(args: argparse.Namespace) -> int:
     try:
         if args.walk_cmd == "plan":
             out = plan_walk(root, store, slug)
+        elif args.walk_cmd == "reveal":
+            out = reveal_question(root, slug, args.question)
         elif args.walk_cmd == "record":
             record_answer(root, store, slug, args.question, args.result)
             out = {"recorded": args.question, "result": args.result}
@@ -168,11 +170,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     walk = sub.add_parser("walk", help="walkthrough support (used by /learn-walk)")
     walk_sub = walk.add_subparsers(dest="walk_cmd", required=True)
-    for name in ("plan", "record", "summary"):
+    for name in ("plan", "reveal", "record", "summary"):
         w = walk_sub.add_parser(name)
         w.add_argument("--slug")
-        if name == "record":
+        if name in ("reveal", "record"):
             w.add_argument("--question", required=True)
+        if name == "record":
             w.add_argument("--result", required=True, choices=["correct", "partial", "missed"])
         w.set_defaults(func=cmd_walk)
 

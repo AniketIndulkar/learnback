@@ -17,6 +17,27 @@ def load_packet(root: Path, slug: str) -> dict:
     return json.loads(pfile.read_text())
 
 
+def find_question(packet: dict, question_id: str) -> dict:
+    q = next((q for q in packet.get("questions", []) if q.get("id") == question_id), None)
+    if q is None:
+        raise ValueError(f"unknown question id '{question_id}'")
+    return q
+
+
+def ask_view(q: dict) -> dict:
+    """Only what is needed to ask the question. An allowlist, so new packet fields cannot leak answers."""
+    keys = ("id", "kind", "prompt") + (("options",) if q.get("kind") == "trace" else ())
+    return {k: q[k] for k in keys}
+
+
+def reveal_question(root: Path, slug: str, question_id: str) -> dict:
+    """The full question plus its concept's resources, so nobody has to open packet.json mid-walk."""
+    packet = load_packet(root, slug)
+    q = find_question(packet, question_id)
+    concept = next((c for c in packet.get("concepts", []) if c.get("id") == q.get("concept_id")), {})
+    return {**q, "resources": concept.get("resources", [])}
+
+
 def _canonical_ids(store: ProgressStore, packet: dict) -> dict[str, str]:
     return {c["id"]: store.upsert_concept(c["id"], c.get("name", c["id"]), c.get("aliases", []))
             for c in packet.get("concepts", [])}
@@ -56,7 +77,7 @@ def plan_walk(root: Path, store: ProgressStore, slug: str) -> dict:
         if done:
             skipped += 1
         else:
-            questions.append(q)
+            questions.append(ask_view(q))
     concepts = list(canon.values())
     share = (sum(not store.is_mastered(c) for c in concepts) / len(concepts)) if concepts else 0.0
     return {
@@ -71,9 +92,7 @@ def plan_walk(root: Path, store: ProgressStore, slug: str) -> dict:
 
 def record_answer(root: Path, store: ProgressStore, slug: str, question_id: str, result: Result) -> None:
     packet = load_packet(root, slug)
-    q = next((q for q in packet.get("questions", []) if q.get("id") == question_id), None)
-    if q is None:
-        raise ValueError(f"unknown question id '{question_id}'")
+    q = find_question(packet, question_id)
     canon = _canonical_ids(store, packet)
     store.record_attempt(repo_id(root), slug, question_id, canon.get(q.get("concept_id")), result)
 
