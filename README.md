@@ -12,7 +12,7 @@ pipx install git+https://github.com/AniketIndulkar/learnback   # provides the `l
 ```
 
 Then add the `plugin/` directory of this repo as a Claude Code plugin. It registers the capture
-hooks and two commands: `/learn` and `/learn-walk`.
+hooks and three commands: `/learn`, `/learn-walk` and `/learn-review`.
 
 The hooks look for `learn` on your PATH, then in `$PIPX_BIN_DIR`, `~/.local/bin`, `/opt/homebrew/bin`
 and `/usr/local/bin`, so they also work when Claude Code is opened from the Dock. If `learn` is
@@ -32,8 +32,24 @@ learn init            # opt this repo in (capture is off everywhere else)
 3. Review `.learn/` and commit it with your change.
 4. Run `/learn-walk`. Answer trace, decision and concept questions, and get graded with pointers
    into the code. Stop any time; it resumes.
+5. Run `/learn-review` now and then, for example while a build runs. It brings back questions you have
+   already tried, from every packet in the repo.
 
 Teammates can run `/learn-walk` on a packet you committed. Their progress is their own.
+
+## Spaced review
+
+Every question you attempt comes back after 2, then 7, then 30 days. What happens next depends on your answer:
+
+| Answer when due | Next review |
+|---|---|
+| Correct | Moves to the next interval. Correct at 30 days retires the question |
+| Partial | Repeats the same interval |
+| Missed | Starts again at 2 days, and the question counts as learning debt again |
+
+Answering early, such as by repeating a walkthrough, doesn't move a question forward, but a miss always
+resets it to 2 days. `/learn-review` asks up to 5 questions, most overdue first, and warns you when the code
+has changed since the packet was written. Nothing reminds you or blocks you: you run it when you want to.
 
 ## Privacy
 
@@ -46,7 +62,7 @@ Teammates can run `/learn-walk` on a packet you committed. Their progress is the
   IBANs, UK NI numbers, passport numbers and dates of birth, plus your own patterns in `.learn/config`.
   Absolute paths are made repo-relative, and home folders become `~`, so your username stays out.
   Still review `.learn/` before committing.
-- **Scores are private.** Mastery and learning debt live in `~/.learn/progress.db`, are never
+- **Scores are private.** Mastery, learning debt and review history live in `~/.learn/progress.db`, are never
   committed, and are never sent anywhere. Committed packets never describe a person.
 
 ## Development

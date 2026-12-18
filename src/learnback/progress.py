@@ -64,8 +64,8 @@ class ProgressStore:
         return row[0] if row else 0.0
 
     def record_attempt(self, repo_id: str, slug: str, question_id: str, concept_id: str | None,
-                       result: Result) -> None:
-        ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                       result: Result, now: datetime | None = None) -> None:
+        ts = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
         with self.db:
             self.db.execute(
                 "INSERT INTO attempts (repo_id, slug, question_id, concept_id, result, ts) VALUES (?,?,?,?,?,?)",
@@ -85,6 +85,14 @@ class ProgressStore:
             "SELECT result FROM attempts WHERE repo_id = ? AND slug = ? AND question_id = ? "
             "ORDER BY id DESC LIMIT 1", (repo_id, slug, question_id)).fetchone()
         return row[0] if row else None
+
+    def attempts_by_question(self, repo_id: str) -> dict[tuple[str, str], list[tuple[datetime, Result]]]:
+        """This repo's attempts, oldest first, keyed by (slug, question id)."""
+        history: dict[tuple[str, str], list[tuple[datetime, Result]]] = {}
+        for slug, question_id, ts, result in self.db.execute(
+                "SELECT slug, question_id, ts, result FROM attempts WHERE repo_id = ? ORDER BY id", (repo_id,)):
+            history.setdefault((slug, question_id), []).append((datetime.fromisoformat(ts), result))
+        return history
 
     def has_attempts(self, repo_id: str, slug: str) -> bool:
         return self.db.execute("SELECT 1 FROM attempts WHERE repo_id = ? AND slug = ? LIMIT 1",

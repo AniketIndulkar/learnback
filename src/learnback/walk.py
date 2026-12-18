@@ -2,6 +2,7 @@
 import json
 import math
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 from .progress import ProgressStore, Result
@@ -43,7 +44,7 @@ def _canonical_ids(store: ProgressStore, packet: dict) -> dict[str, str]:
             for c in packet.get("concepts", [])}
 
 
-def _is_stale(root: Path, packet: dict) -> bool:
+def is_stale(root: Path, packet: dict) -> bool:
     sha = packet.get("meta", {}).get("commit_sha", "")
     anc = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", sha, "HEAD"],
                          capture_output=True, text=True)
@@ -86,15 +87,16 @@ def plan_walk(root: Path, store: ProgressStore, slug: str) -> dict:
         "est_minutes": math.ceil(len(questions) * _MINUTES_PER_QUESTION),
         "questions": questions,
         "skipped": skipped,
-        "stale": _is_stale(root, packet),
+        "stale": is_stale(root, packet),
     }
 
 
-def record_answer(root: Path, store: ProgressStore, slug: str, question_id: str, result: Result) -> None:
+def record_answer(root: Path, store: ProgressStore, slug: str, question_id: str, result: Result,
+                  now: datetime | None = None) -> None:
     packet = load_packet(root, slug)
     q = find_question(packet, question_id)
     canon = _canonical_ids(store, packet)
-    store.record_attempt(repo_id(root), slug, question_id, canon.get(q.get("concept_id")), result)
+    store.record_attempt(repo_id(root), slug, question_id, canon.get(q.get("concept_id")), result, now)
 
 
 def summarize(root: Path, store: ProgressStore, slug: str) -> dict:

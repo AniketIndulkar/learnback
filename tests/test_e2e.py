@@ -48,6 +48,6 @@ def test_plugin_manifests_valid():
                 wrapper, event = h["command"].rsplit(" ", 1)
                 assert h["type"] == "command" and event in EVENTS
                 assert wrapper == 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-learn.sh"'
-    for cmd in ("learn.md", "learn-walk.md"):
+    for cmd in ("learn.md", "learn-walk.md", "learn-review.md"):
         text = (ROOT / "plugin/commands" / cmd).read_text()
         assert text.startswith("---\n") and "description:" in text

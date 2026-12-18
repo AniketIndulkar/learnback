@@ -1,6 +1,7 @@
 """`learn` command-line entry point."""
 import argparse
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import json
@@ -10,6 +11,7 @@ from .fragments import build_context, write_fragments
 from .initcmd import init_repo
 from .packet import finalize_packet
 from .progress import ProgressStore
+from .review import DEFAULT_LIMIT, plan_review
 from .walk import plan_walk, record_answer, reveal_question, summarize
 from .repo import branch_slug, current_branch, head_sha, is_initialized, repo_id, repo_root
 
@@ -116,27 +118,47 @@ def cmd_packet_finalize(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_walk(args: argparse.Namespace) -> int:
+def cmd_practice(args: argparse.Namespace) -> int:
+    """`learn walk ...` and `learn review ...`: they plan differently but reveal and record alike."""
     root = _require_initialized()
     if root is None:
         return 1
-    slug = args.slug or _slug(root)
     store = ProgressStore()
     try:
-        if args.walk_cmd == "plan":
-            out = plan_walk(root, store, slug)
-        elif args.walk_cmd == "reveal":
-            out = reveal_question(root, slug, args.question)
-        elif args.walk_cmd == "record":
-            record_answer(root, store, slug, args.question, args.result)
-            out = {"recorded": args.question, "result": args.result}
+        if args.action == "plan" and args.command == "review":
+            out = plan_review(root, store, datetime.now(timezone.utc), args.limit)
         else:
-            out = summarize(root, store, slug)
+            slug = args.slug or _slug(root)
+            if args.action == "plan":
+                out = plan_walk(root, store, slug)
+            elif args.action == "reveal":
+                out = reveal_question(root, slug, args.question)
+            elif args.action == "record":
+                record_answer(root, store, slug, args.question, args.result)
+                out = {"recorded": args.question, "result": args.result}
+            else:
+                out = summarize(root, store, slug)
     except (FileNotFoundError, ValueError) as e:
         print(str(e))
         return 1
     print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
+
+
+def _positive_int(value: str) -> int:
+    n = int(value)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return n
+
+
+def _add_answer_parsers(sub, slug_required: bool) -> None:
+    for name in ("reveal", "record"):
+        p = sub.add_parser(name)
+        p.add_argument("--slug", required=slug_required)
+        p.add_argument("--question", required=True)
+        if name == "record":
+            p.add_argument("--result", required=True, choices=["correct", "partial", "missed"])
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -169,15 +191,17 @@ def build_parser() -> argparse.ArgumentParser:
     fin.set_defaults(func=cmd_packet_finalize)
 
     walk = sub.add_parser("walk", help="walkthrough support (used by /learn-walk)")
-    walk_sub = walk.add_subparsers(dest="walk_cmd", required=True)
-    for name in ("plan", "reveal", "record", "summary"):
-        w = walk_sub.add_parser(name)
-        w.add_argument("--slug")
-        if name in ("reveal", "record"):
-            w.add_argument("--question", required=True)
-        if name == "record":
-            w.add_argument("--result", required=True, choices=["correct", "partial", "missed"])
-        w.set_defaults(func=cmd_walk)
+    walk.set_defaults(func=cmd_practice)
+    walk_sub = walk.add_subparsers(dest="action", required=True)
+    for name in ("plan", "summary"):
+        walk_sub.add_parser(name).add_argument("--slug")
+    _add_answer_parsers(walk_sub, slug_required=False)
+
+    review = sub.add_parser("review", help="spaced review across this repo's packets (used by /learn-review)")
+    review.set_defaults(func=cmd_practice)
+    review_sub = review.add_subparsers(dest="action", required=True)
+    review_sub.add_parser("plan").add_argument("--limit", type=_positive_int, default=DEFAULT_LIMIT)
+    _add_answer_parsers(review_sub, slug_required=True)
 
     sub.add_parser("context", help="print packet-build context as JSON").set_defaults(func=cmd_context)
 
